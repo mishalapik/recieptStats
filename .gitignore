@@ -1,3 +1,4 @@
+# Secrets & local runtime data
 .env
 .env.*
 !.env.example
@@ -6,17 +7,32 @@ credentials.json
 token.json
 tokens/
 .local/
-__pycache__/
-*.py[cod]
+/data/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
 *.db
 *.db-wal
 *.db-shm
-.venv/
 *.log
 sample_receipts/
 gmail_receipt_probe.py
-
 /test_receipt_parser.py
+
+# Python / Backend
+.venv/
+__pycache__/
+*.py[cod]
+
+# Frontend / Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+*.tsbuildinfo
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+mockups/
