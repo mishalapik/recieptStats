@@ -37,6 +37,12 @@ class AnalyticsTests(TestCase):
                 self.assertEqual(stats["items_count"], 8)
                 self.assertEqual(stats["needed_sum"] + stats["impulsive_sum"], stats["total"])
                 self.assertEqual(sum(r["total"] for r in stats["daily_spending"]), stats["total"])
+                self.assertEqual(stats["daily_spending"], [
+                    {"date": "2026-12-01", "total": 255, "items_count": 3,
+                     "needed_total": 205, "needed_count": 2, "impulsive_total": 50, "impulsive_count": 1},
+                    {"date": "2026-12-08", "total": 405, "items_count": 5,
+                     "needed_total": 355, "needed_count": 4, "impulsive_total": 50, "impulsive_count": 1},
+                ])
                 groups = next(cat for cat in stats["by_category"] if cat["category"] == "Молоко, сыр, яйца")["groups"]
                 self.assertEqual({group["unit"] for group in groups}, {"шт", "кг"})
                 milk = next(group for group in groups if group["unit"] == "шт")
@@ -73,6 +79,51 @@ class AnalyticsTests(TestCase):
                 self.assertFalse(r["items"][0]["is_impulsive"])
                 self.assertEqual(c.patch(f"/api/receipts/{first['id']}/exclude",json={"excluded":False}).status_code,200)
                 self.assertEqual(c.get("/api/stats").json()["total"],660)
+
+    def test_shopping_exclusion_persists_across_periods_and_restart(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / "receipts.sqlite3"
+            item_id = "shop-Холодный чай-шт"
+            item_info = {"id": item_id, "name": "Холодный чай", "unit": "шт"}
+            with TestClient(create_app(root=root, db_path=path, testing=True)) as c:
+                self.assertEqual(c.get("/api/shopping-list").json(),
+                                 {"period": "week", "estimated_total": 0, "items": [], "excluded_items": []})
+                for n, day in [(1, 1), (2, 8)]:
+                    save_receipt(c.app.state.sessions, purchase(n, day, [
+                        ("Нап.ICE TEA зел. 0.5л", 2, "шт.", 10000),
+                        ("Молоко 1л", 1, "шт.", 10000),
+                    ]), "file")
+                weekly = c.get("/api/shopping-list?period=week").json()
+                tea = next(i for i in weekly["items"] if i["id"] == item_id)
+                self.assertEqual(weekly["excluded_items"], [])
+                expected = weekly["estimated_total"] - tea["est_price"]
+                for _ in range(2):
+                    self.assertEqual(c.patch("/api/shopping-list/exclude",
+                                              json={"id": item_id, "excluded": True}).json(),
+                                     {"id": item_id, "excluded": True})
+                for period in ("week", "month"):
+                    response = c.get(f"/api/shopping-list?period={period}").json()
+                    self.assertEqual(response["excluded_items"], [item_info])
+                    self.assertNotIn(item_id, [i["id"] for i in response["items"]])
+                    self.assertEqual(response["estimated_total"], sum(i["est_price"] for i in response["items"]))
+                self.assertEqual(c.get("/api/shopping-list?period=week").json()["estimated_total"], expected)
+                self.assertEqual(c.get("/api/stats").json()["total"], 600)
+                self.assertEqual(c.patch("/api/shopping-list/exclude",json={"id": "invalid", "excluded": True}).status_code,422)
+                self.assertEqual(c.patch("/api/shopping-list/exclude",json={"id": item_id, "excluded": "yes"}).status_code,422)
+            with TestClient(create_app(root=root, db_path=path, testing=True)) as c:
+                self.assertEqual(c.get("/api/shopping-list").json()["excluded_items"], [item_info])
+                # Even if the source receipts are excluded, the saved item can be restored.
+                for receipt in c.get("/api/receipts").json():
+                    c.patch(f"/api/receipts/{receipt['id']}/exclude",json={"excluded": True})
+                self.assertEqual(c.get("/api/shopping-list").json()["excluded_items"], [item_info])
+                for _ in range(2):
+                    self.assertEqual(c.patch("/api/shopping-list/exclude",json={"id":item_id,"excluded":False}).json(),
+                                     {"id":item_id,"excluded":False})
+                self.assertEqual(c.get("/api/shopping-list").json()["excluded_items"], [])
+                for receipt in c.get("/api/receipts").json():
+                    c.patch(f"/api/receipts/{receipt['id']}/exclude",json={"excluded": False})
+                self.assertIn(item_id, [i["id"] for i in c.get("/api/shopping-list").json()["items"]])
 
     def test_classifier_groups_and_legacy_migration(self):
         for name, group in [
