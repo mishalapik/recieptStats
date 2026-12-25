@@ -15,8 +15,15 @@ import type {
 } from "../types/api";
 
 export const BACKEND_BASE_URL = "http://localhost:8000";
+const MOCK_STORAGE_KEY = "recieptstats_mock_mode";
 
-let useMockMode = true;
+let useMockMode = (() => {
+  try {
+    return window.localStorage.getItem(MOCK_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+})();
 
 export function isMockMode(): boolean {
   return useMockMode;
@@ -24,6 +31,11 @@ export function isMockMode(): boolean {
 
 export function setMockMode(flag: boolean): void {
   useMockMode = flag;
+  try {
+    window.localStorage.setItem(MOCK_STORAGE_KEY, String(flag));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -130,6 +142,7 @@ function aggregateStatsFromItems(
 
     const grp = cat.groups.get(groupKey) ?? {
       product_key: groupKey,
+      unit: item.unit || "шт",
       total_sum: 0,
       total_qty: 0,
       variants: [],
@@ -292,24 +305,33 @@ export async function toggleReceiptExclude(
 export async function fetchShoppingList(
   period: "week" | "month"
 ): Promise<ShoppingListResponse> {
+  let sourceItems: ReceiptItemDto[] = mockStore.items;
+
   if (!useMockMode) {
     try {
       return await requestJson<ShoppingListResponse>(
         `/api/shopping-list?period=${encodeURIComponent(period)}`
       );
     } catch {
-      // Фолбэк на клиентский расчёт по GET /api/items
+      // Фолбэк на клиентский расчёт по реальным данным GET /api/items
+      const itemsRes = await requestJson<ItemsResponse>("/api/items");
+      sourceItems = itemsRes.items;
     }
   }
 
   const factor = period === "month" ? 4 : 1;
-  const agg = new Map<string, { occurrences: number; qty: number; sum: number }>();
+  const agg = new Map<string, { occurrences: number; qty: number; sum: number; unit: string }>();
 
-  for (const item of mockStore.items) {
+  for (const item of sourceItems) {
     if (mockStore.excludedReceiptIds.has(String(item.receipt_id))) continue;
     if (inferImpulse(item)) continue;
     const key = item.product_key || item.name;
-    const entry = agg.get(key) ?? { occurrences: 0, qty: 0, sum: 0 };
+    const entry = agg.get(key) ?? {
+      occurrences: 0,
+      qty: 0,
+      sum: 0,
+      unit: item.unit || "шт",
+    };
     entry.occurrences += 1;
     entry.qty += item.quantity;
     entry.sum += item.line_total;
@@ -325,14 +347,14 @@ export async function fetchShoppingList(
       return {
         id: `shop-${name}`,
         name,
+        unit: v.unit,
         avg_qty,
         unit_price: unitPrice,
         est_price: avg_qty * unitPrice,
         occurrences: v.occurrences,
         checked: false,
       };
-    })
-    .concat(mockStore.customShoppingItems);
+    });
 
   const estimated_total = items.reduce((s, i) => s + i.avg_qty * i.unit_price, 0);
   return { period, estimated_total, items };

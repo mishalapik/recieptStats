@@ -23,7 +23,8 @@ export function DailyChart({ data }: DailyChartProps) {
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   const step = plotW / data.length;
-  const barW = Math.min(38, Math.max(12, step * 0.52));
+  const barW = Math.min(38, Math.max(8, step * 0.52));
+  const labelStep = data.length > 10 ? Math.ceil(data.length / 10) : 1;
 
   return (
     <div className="svg-chart-wrap">
@@ -60,21 +61,24 @@ export function DailyChart({ data }: DailyChartProps) {
           const x = padLeft + idx * step + (step - barW) / 2;
           const y = padTop + plotH - barH;
           const shortDate = `${d.date.slice(8, 10)}.${d.date.slice(5, 7)}`;
+          const showLabel = idx % labelStep === 0;
 
           return (
             <g key={d.date}>
               <title>{`${d.date}: ${Math.round(d.total)} ₽ (${d.items_count} поз.)`}</title>
               <rect x={x} y={y} width={barW} height={barH} fill="#141413" />
-              <text
-                x={x + barW / 2}
-                y={height - 10}
-                textAnchor="middle"
-                fontFamily="IBM Plex Mono, monospace"
-                fontSize={10}
-                fill="#6E6A63"
-              >
-                {shortDate}
-              </text>
+              {showLabel && (
+                <text
+                  x={x + barW / 2}
+                  y={height - 10}
+                  textAnchor="middle"
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontSize={10}
+                  fill="#6E6A63"
+                >
+                  {shortDate}
+                </text>
+              )}
             </g>
           );
         })}

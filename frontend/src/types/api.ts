@@ -51,6 +51,7 @@ export interface ImportReceiptsResponse {
  */
 export interface ProductGroup {
   product_key: string;
+  unit: string;
   total_sum: number;
   total_qty: number;
   variants: ReceiptItemDto[];
@@ -95,6 +96,7 @@ export interface ReceiptSummary {
 export interface ShoppingListItem {
   id: string;
   name: string;
+  unit: string;
   avg_qty: number;
   unit_price: number;
   est_price: number;
