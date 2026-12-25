@@ -93,34 +93,6 @@ body {
   color: var(--ink-muted);
 }
 
-.btn-mono-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-paper);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.btn-mono-status:hover {
-  border-color: var(--ink);
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--impulse);
-}
-
-.status-dot.online {
-  background: var(--essential);
-}
-
 .tabs {
   display: flex;
   gap: 24px;

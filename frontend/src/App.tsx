@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from "react";
-import { isMockMode, setMockMode } from "./api/client";
 import { DashboardTab } from "./components/DashboardTab";
 import { ImportTab } from "./components/ImportTab";
 import { ReceiptsTab } from "./components/ReceiptsTab";
@@ -9,7 +8,6 @@ type TabKey = "dashboard" | "receipts" | "shopping" | "import";
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
-  const [mockMode, setLocalMockMode] = useState<boolean>(isMockMode());
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -23,14 +21,6 @@ export function App() {
       setToastMsg(null);
     }, 2800);
   }, []);
-
-  const handleToggleApiMode = () => {
-    const next = !mockMode;
-    setMockMode(next);
-    setLocalMockMode(next);
-    setRefreshSignal((s) => s + 1);
-    showToast(next ? "Включён локальный MOCK-режим" : "Запросы направлены на localhost:8000");
-  };
 
   return (
     <div>
@@ -46,16 +36,6 @@ export function App() {
                 <p className="brand-subtitle">Пятёрочка / X5 · Учёт покупок</p>
               </div>
             </div>
-
-            <button
-              type="button"
-              className="btn-mono-status"
-              onClick={handleToggleApiMode}
-              title="Переключить режим: локальные моки или FastAPI бэкенд"
-            >
-              <span className={`status-dot ${!mockMode ? "online" : ""}`} />
-              <span>{mockMode ? "РЕЖИМ: MOCK (ожидание API)" : "РЕЖИМ: API (localhost:8000)"}</span>
-            </button>
           </div>
 
           <nav className="tabs" aria-label="Разделы приложения">

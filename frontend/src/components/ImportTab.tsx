@@ -5,9 +5,7 @@ import {
   getOAuthUrl,
   importFromFile,
   importFromMail,
-  isMockMode,
 } from "../api/client";
-import { mockStore } from "../data/mockData";
 import type { ConnectionsResponse, MailProvider } from "../types/api";
 
 interface ImportTabProps {
@@ -41,12 +39,6 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
   }, [loadConnections]);
 
   const handleConnect = (provider: MailProvider) => {
-    if (isMockMode()) {
-      mockStore.connections[provider].connected = true;
-      onToast(`${provider === "google" ? "Gmail" : "Яндекс Почта"} подключена (MOCK)`);
-      void loadConnections();
-      return;
-    }
     window.open(getOAuthUrl(provider, yandexEmail.trim() || undefined), "_blank");
   };
 
@@ -224,23 +216,11 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
           <span className="dropzone-formats">Поддерживаются: .eml, .html (Beeline ОФД X5)</span>
         </label>
 
-        <div className="sync-row">
-          {isMockMode() && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={async () => {
-                const res = await importFromFile();
-                setUploadNote(`Тестовый чек: +${res.added}`);
-                onToast("Тестовый чек добавлен");
-                onDataChanged();
-              }}
-            >
-              Добавить тестовый чек (Mock)
-            </button>
-          )}
-          {uploadNote && <span className="mono-note">{uploadNote}</span>}
-        </div>
+        {uploadNote && (
+          <div className="sync-row">
+            <span className="mono-note">{uploadNote}</span>
+          </div>
+        )}
       </div>
     </section>
   );
