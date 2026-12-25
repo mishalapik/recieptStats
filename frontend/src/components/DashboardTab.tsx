@@ -3,7 +3,7 @@ import { fetchStats, patchItemImpulse } from "../api/client";
 import type { StatsResponse } from "../types/api";
 import { DailyChart } from "./DailyChart";
 
-type PeriodMode = "week" | "month" | "all" | "custom";
+type PeriodMode = "week" | "month" | "all";
 type ImpulseFilter = "all" | "needed" | "impulsive";
 
 interface DashboardTabProps {
@@ -17,8 +17,6 @@ function fmtRub(val: number): string {
 
 export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
   const [period, setPeriod] = useState<PeriodMode>("all");
-  const [dateFrom, setDateFrom] = useState("2026-12-01");
-  const [dateTo, setDateTo] = useState("2026-12-31");
   const [impulseFilter, setImpulseFilter] = useState<ImpulseFilter>("all");
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [expandedCats, setExpandedCats] = useState<Set<string>>(() => new Set(["Молочка"]));
@@ -33,11 +31,8 @@ export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
     if (period === "week") {
       return { from: "2026-12-18", to: "2026-12-25", label: "За неделю (18–25 дек)" };
     }
-    if (period === "month") {
-      return { from: "2026-12-01", to: "2026-12-31", label: "За декабрь 2026" };
-    }
-    return { from: dateFrom, to: dateTo, label: `${dateFrom} — ${dateTo}` };
-  }, [period, dateFrom, dateTo]);
+    return { from: "2026-12-01", to: "2026-12-31", label: "За декабрь 2026" };
+  }, [period]);
 
   const loadStats = useCallback(async () => {
     const { from, to } = getRange();
@@ -107,49 +102,17 @@ export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
     <section>
       <div className="section-toolbar">
         <div className="segmented" role="group" aria-label="Выбор периода">
-          {(["week", "month", "all", "custom"] as PeriodMode[]).map((mode) => (
+          {(["week", "month", "all"] as PeriodMode[]).map((mode) => (
             <button
               key={mode}
               type="button"
               className={`seg-btn ${period === mode ? "active" : ""}`}
               onClick={() => setPeriod(mode)}
             >
-              {mode === "week"
-                ? "Неделя"
-                : mode === "month"
-                  ? "Месяц"
-                  : mode === "all"
-                    ? "Всё время"
-                    : "Свой период"}
+              {mode === "week" ? "Неделя" : mode === "month" ? "Месяц" : "Всё время"}
             </button>
           ))}
         </div>
-
-        {period === "custom" && (
-          <div className="custom-dates">
-            <label className="date-label">
-              <span>с</span>
-              <input
-                type="date"
-                className="input-hairline input-date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-              />
-            </label>
-            <label className="date-label">
-              <span>по</span>
-              <input
-                type="date"
-                className="input-hairline input-date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-              />
-            </label>
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => void loadStats()}>
-              Применить
-            </button>
-          </div>
-        )}
 
         <div className="segmented" role="group" aria-label="Фильтр типа трат">
           {(
@@ -235,7 +198,6 @@ export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
                   ? " · Импульсивное"
                   : ""}
             </h2>
-            <p className="panel-subtitle">Наведите на столбец, чтобы увидеть сумму и число позиций</p>
           </div>
           <span className="mono-tag">{periodLabel}</span>
         </div>
