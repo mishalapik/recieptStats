@@ -1,51 +1,58 @@
-# recieptStats — Анализатор электронных чеков «Пятёрочки» (X5)
+# recieptStats — Frontend
 
-Учебный командный проект (курс «Управление программными проектами»). Сервис импортирует электронные чеки X5 (формат Beeline ОФД) из почты или загруженных `.eml`/`.html` файлов, разделяет покупки на **«Нужное»** и **«Импульсивное»**, группирует однородные товары (например, разные марки молока в единое «Молоко») и формирует список регулярных покупок на неделю или месяц.
+Фронтенд учебного командного проекта по курсу «Управление программными проектами» (анализатор электронных чеков «Пятёрочки» / X5).
 
----
+## Функциональность
 
-## Используемые технологии
+* **Дашборд аналитики** — выбор периода (неделя, месяц, произвольные даты), KPI («Всего потрачено», «Нужное», «Импульсивное», топ-товар), пропорция трат, столбчатый график по дням, кликабельные категории с группировкой однородных товаров по `product_key` и переключением «Нужное / Импульсивное» в 1 клик.
+* **Чеки** — история распарсенных чеков, поиск и фильтр по статусу, просмотр позиций чека, исключение и возврат чека в статистику.
+* **Список покупок** — прогноз регулярных нужных товаров на неделю или месяц, ориентировочный бюджет, интерактивный чек-лист, изменение количества и добавление своих позиций.
+* **Почта и импорт** — интерфейс подключения Gmail / Яндекс Почты и ручная загрузка файлов `.eml` / `.html`.
 
-### Frontend (`frontend/`)
-* **React 18** + **TypeScript 5** (строгая типизация `strict: true`)
-* **Vite 6** (сборка и dev-сервер на `http://localhost:5173`)
-* **CSS3** (дизайн-система в стиле Swiss Editorial: тёплый бумажный фон, 1px рамки, табличные цифры `IBM Plex Mono`, адаптив под десктоп и мобильные экраны)
-* **SVG-графика** (кастомный столбчатый график трат по дням без тяжёлых сторонних библиотек)
+## Стек технологий
 
-### Backend (ветка `parser-db` в репозитории `mishalapik/recieptStats`)
-* **Python 3.10+**
-* **FastAPI** + **Uvicorn** (REST API на `http://127.0.0.1:8000`)
-* **SQLAlchemy 2** + **SQLite** (модели `Receipt`, `ReceiptItem`, `ProductRule`)
-* **httpx**, **python-dotenv**, **python-multipart**
-* **OAuth 2.0** (Gmail API `gmail.readonly` и Яндекс Почта IMAP `mail:imap_ro`)
+* **React 18** + **TypeScript 5** (`strict: true`)
+* **Vite 6** (dev-сервер и сборка)
+* **CSS3** (табличные цифры `IBM Plex Mono`, адаптивная вёрстка)
+* **SVG** (столбчатый график трат по дням)
 
----
+## Работа с API и режим Mock
 
-## Что реализовано и как устроен API
+По умолчанию приложение запускается в локальном **`MOCK`-режиме** (данные берутся из `frontend/src/data/mockData.ts`) и не требует запущенного сервера.
 
-### Уже работает в ветке `parser-db`
-* `GET /health` — проверка состояния сервиса
-* `GET /api/connections` — статус подключения `google` и `yandex`
-* `GET /auth/google` и `GET /auth/yandex?email=...` — OAuth-авторизация
-* `DELETE /api/connections/{provider}` — отключение почтового провайдера
-* `POST /api/receipts/import` — импорт из почты (`{"provider","from","to"}`) или загрузка `.eml`/`.html` файла (поле `file`, до 5 МБ) с защитой от дублей по `(ФН, ФД, ФПД)`
-* `GET /api/items?from=...&to=...` — список позиций чеков с `product_key`, суммами в рублях и копейках
+В правом верхнем углу есть переключатель **`РЕЖИМ: MOCK` / `РЕЖИМ: API (localhost:8000)`** для переключения на бэкенд (`frontend/src/api/client.ts`):
+* Совместим с эндпоинтами импорта (`GET /api/connections`, `DELETE /api/connections/{provider}`, `POST /api/receipts/import`, `GET /api/items`).
+* Если `GET /api/stats` ещё не подключён, статистика и список чеков автоматически агрегируются на клиенте из `GET /api/items`.
+* Эндпоинты `PATCH /api/items/{id}`, `GET /api/shopping-list`, `GET /api/receipts`, `PATCH /api/receipts/{id}/exclude` оформлены как заглушки до финальной интеграции с модулем аналитики.
 
-### Эндпоинты аналитики и заглушки на фронтенде
-Пока модуль аналитики на бэкенде дописывается, в `frontend/src/api/client.ts` предусмотрены:
-* **Автоматический `MOCK`-режим** (работает без бэкенда на локальных данных из `frontend/src/data/mockData.ts`).
-* **Клиентский фолбэк** при подключении к `parser-db`: если `GET /api/stats` ещё недоступен, дашборд и список чеков автоматически строятся из `GET /api/items`.
-* **Заглушки:** `PATCH /api/items/{id}` (переключение «Нужное / Импульсивное»), `GET /api/shopping-list?period=week|month`, `GET /api/receipts`, `PATCH /api/receipts/{id}/exclude` (исключение чека из статистики).
+## Структура ветки
 
----
+```text
+├── README.md
+├── .gitignore
+└── frontend/
+    ├── index.html
+    ├── package.json
+    ├── tsconfig.json
+    ├── vite.config.ts
+    └── src/
+        ├── App.tsx
+        ├── main.tsx
+        ├── api/client.ts
+        ├── data/mockData.ts
+        ├── types/api.ts
+        ├── styles/index.css
+        └── components/
+            ├── DailyChart.tsx
+            ├── DashboardTab.tsx
+            ├── ImportTab.tsx
+            ├── ReceiptsTab.tsx
+            └── ShoppingListTab.tsx
+```
 
-## Инструкция по запуску
+## Запуск локально
 
-### 1. Запуск Frontend (React + TypeScript + Vite)
-
-**Требования:** Node.js 18+ (проверено на `v22.14.0`).
-
-Откройте проект в **VS Code** (`code "e:\Универ\4 курс\упп"`) и выполните в терминале:
+**Требования:** Node.js 18+.
 
 ```powershell
 cd frontend
@@ -55,28 +62,8 @@ npm run dev
 
 После запуска откройте в браузере: **http://localhost:5173**
 
-Для проверки сборки TypeScript и production-бандла:
+Проверка типов TypeScript и production-сборка:
+
 ```powershell
 npm run build
 ```
-
-> В правом верхнем углу приложения есть кнопка переключения **`РЕЖИМ: MOCK` / `РЕЖИМ: API (localhost:8000)`**. По умолчанию включён `MOCK`, чтобы можно было проверять весь интерфейс без запущенного бэкенда.
-
----
-
-### 2. Запуск Backend (ветка `parser-db`)
-
-Если хотите подключить реальный сервер из ветки `parser-db`:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000 --no-access-log
-```
-
-* Swagger-документация: **http://localhost:8000/docs**
-* CORS на бэкенде уже разрешён для `http://localhost:5173`.
-* Для запуска тестов бэкенда:
-  ```powershell
-  .\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
-  ```
