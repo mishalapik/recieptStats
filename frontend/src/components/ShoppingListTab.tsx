@@ -1,0 +1,187 @@
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { fetchShoppingList } from "../api/client";
+import { mockStore } from "../data/mockData";
+import type { ShoppingListItem } from "../types/api";
+
+interface ShoppingListTabProps {
+  onToast: (msg: string) => void;
+  refreshSignal: number;
+}
+
+function fmtRub(val: number): string {
+  return `${Math.round(val).toLocaleString("ru-RU")} ₽`;
+}
+
+export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps) {
+  const [period, setPeriod] = useState<"week" | "month">("week");
+  const [items, setItems] = useState<ShoppingListItem[]>([]);
+  const [newName, setNewName] = useState("");
+  const [newQty, setNewQty] = useState(1);
+  const [newPrice, setNewPrice] = useState("");
+
+  const loadList = useCallback(async () => {
+    try {
+      const res = await fetchShoppingList(period);
+      setItems(res.items);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Ошибка загрузки списка");
+    }
+  }, [period, onToast]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList, refreshSignal]);
+
+  const toggleChecked = (idx: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, checked: !item.checked } : item))
+    );
+  };
+
+  const changeQty = (idx: number, delta: number) => {
+    setItems((prev) =>
+      prev.map((item, i) =>
+        i === idx ? { ...item, avg_qty: Math.max(1, item.avg_qty + delta) } : item
+      )
+    );
+  };
+
+  const handleAdd = (e: FormEvent) => {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name) return;
+    const unitPrice = Math.max(0, Number(newPrice) || 100);
+    const created: ShoppingListItem = {
+      id: `custom-${Date.now()}`,
+      name,
+      avg_qty: Math.max(1, newQty),
+      unit_price: unitPrice,
+      est_price: Math.max(1, newQty) * unitPrice,
+      occurrences: 0,
+      checked: false,
+    };
+    mockStore.customShoppingItems.push(created);
+    setItems((prev) => [...prev, created]);
+    setNewName("");
+    setNewQty(1);
+    setNewPrice("");
+    onToast("Товар добавлен в список покупок");
+  };
+
+  const totalBudget = items.reduce((sum, item) => sum + item.avg_qty * item.unit_price, 0);
+
+  return (
+    <section>
+      <div className="section-toolbar">
+        <div className="segmented" role="group" aria-label="Период списка покупок">
+          {(["week", "month"] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={`seg-btn ${period === p ? "active" : ""}`}
+              onClick={() => setPeriod(p)}
+            >
+              {p === "week" ? "На неделю" : "На месяц"}
+            </button>
+          ))}
+        </div>
+
+        <div className="budget-summary">
+          <span className="metric-label">Прогноз корзины:</span>
+          <strong className="budget-total tabular">~{fmtRub(totalBudget)}</strong>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h2 className="panel-title">Регулярные нужные товары</h2>
+            <p className="panel-subtitle">
+              Сформировано на основе товаров с отметкой «Нужное», купленных 2 и более раз за историю
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setItems((prev) => prev.map((i) => ({ ...i, checked: false })))}
+          >
+            Сбросить отметки
+          </button>
+        </div>
+
+        {items.length === 0 ? (
+          <div className="empty-state">Регулярных нужных товаров пока нет.</div>
+        ) : (
+          <div className="ledger-list">
+            {items.map((item, idx) => (
+              <div key={item.id} className={`shopping-row ${item.checked ? "checked" : ""}`}>
+                <label className="shopping-left">
+                  <input
+                    type="checkbox"
+                    className="shopping-check"
+                    checked={item.checked}
+                    onChange={() => toggleChecked(idx)}
+                  />
+                  <div>
+                    <span className="shopping-name row-title">{item.name}</span>
+                    <div className="row-sub tabular">
+                      {item.occurrences > 0
+                        ? `Куплено в ${item.occurrences} чеках`
+                        : "Добавлено вручную"}{" "}
+                      · ~{fmtRub(item.unit_price)}/шт
+                    </div>
+                  </div>
+                </label>
+                <div className="ledger-right">
+                  <div className="stepper">
+                    <button type="button" onClick={() => changeQty(idx, -1)}>
+                      −
+                    </button>
+                    <span>{item.avg_qty}</span>
+                    <button type="button" onClick={() => changeQty(idx, 1)}>
+                      +
+                    </button>
+                  </div>
+                  <span className="row-amount tabular">
+                    ~{fmtRub(item.avg_qty * item.unit_price)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form className="add-item-form" onSubmit={handleAdd}>
+          <input
+            type="text"
+            className="input-hairline"
+            placeholder="+ Добавить свой товар (например, Масло сливочное)"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            required
+          />
+          <input
+            type="number"
+            className="input-hairline"
+            min={1}
+            value={newQty}
+            onChange={(e) => setNewQty(Math.max(1, Number(e.target.value) || 1))}
+            aria-label="Количество"
+          />
+          <input
+            type="number"
+            className="input-hairline"
+            min={0}
+            placeholder="Цена ₽"
+            value={newPrice}
+            onChange={(e) => setNewPrice(e.target.value)}
+            aria-label="Ориентировочная цена"
+          />
+          <button type="submit" className="btn btn-primary">
+            Добавить
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
