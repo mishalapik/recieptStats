@@ -570,8 +570,8 @@ body {
 
 .receipt-detail-panel {
   position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
+  top: 124px;
+  max-height: calc(100vh - 140px);
   overflow-y: auto;
 }
 

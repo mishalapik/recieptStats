@@ -262,7 +262,9 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
                     <div>
                       <span className="row-title">{item.name}</span>
                       <div className="row-sub tabular">
-                        ~{fmtRub(item.unit_price)}/{item.unit || "шт"}
+                        {typeof item.unit_price === "number" && Number.isFinite(item.unit_price)
+                          ? `~${fmtRub(item.unit_price)}/${item.unit || "шт"}`
+                          : `Скрыто из автосписка · ${item.unit || "шт"}`}
                       </div>
                     </div>
                   </div>
