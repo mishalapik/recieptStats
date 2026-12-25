@@ -227,12 +227,19 @@ export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
       <div className="panel">
         <div className="panel-head">
           <div>
-            <h2 className="panel-title">Траты по дням</h2>
+            <h2 className="panel-title">
+              Траты по дням
+              {impulseFilter === "needed"
+                ? " · Нужное"
+                : impulseFilter === "impulsive"
+                  ? " · Импульсивное"
+                  : ""}
+            </h2>
             <p className="panel-subtitle">Наведите на столбец, чтобы увидеть сумму и число позиций</p>
           </div>
           <span className="mono-tag">{periodLabel}</span>
         </div>
-        <DailyChart data={stats?.daily_spending ?? []} />
+        <DailyChart data={stats?.daily_spending ?? []} mode={impulseFilter} />
       </div>
 
       {/* Categories Ledger */}

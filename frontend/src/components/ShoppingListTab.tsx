@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { fetchShoppingList } from "../api/client";
+import { fetchShoppingList, toggleShoppingItemExclude } from "../api/client";
 import type { ShoppingListItem } from "../types/api";
 
 const CUSTOM_ITEMS_KEY = "recieptstats_custom_shopping_items";
@@ -33,6 +33,8 @@ function fmtRub(val: number): string {
 export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps) {
   const [period, setPeriod] = useState<"week" | "month">("week");
   const [items, setItems] = useState<ShoppingListItem[]>([]);
+  const [excludedItems, setExcludedItems] = useState<ShoppingListItem[]>([]);
+  const [showExcluded, setShowExcluded] = useState(false);
   const [customItems, setCustomItems] = useState<ShoppingListItem[]>(() => loadCustomItems());
   const [newName, setNewName] = useState("");
   const [newQty, setNewQty] = useState(1);
@@ -42,6 +44,7 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
     try {
       const res = await fetchShoppingList(period);
       setItems([...res.items, ...customItems]);
+      setExcludedItems(res.excluded_items ?? []);
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Ошибка загрузки списка");
     }
@@ -59,10 +62,34 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
 
   const changeQty = (idx: number, delta: number) => {
     setItems((prev) =>
-      prev.map((item, i) =>
-        i === idx ? { ...item, avg_qty: Math.max(1, item.avg_qty + delta) } : item
-      )
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        if (item.unit === "кг") {
+          const next = Math.round(Math.max(0.1, item.avg_qty + delta * 0.1) * 10) / 10;
+          return { ...item, avg_qty: next };
+        }
+        return { ...item, avg_qty: Math.max(1, item.avg_qty + delta) };
+      })
     );
+  };
+
+  const handleRemoveOrExclude = async (item: ShoppingListItem) => {
+    if (item.id.startsWith("custom-")) {
+      const nextCustom = customItems.filter((c) => c.id !== item.id);
+      setCustomItems(nextCustom);
+      saveCustomItems(nextCustom);
+      onToast("Товар удалён из списка");
+      return;
+    }
+    await toggleShoppingItemExclude(item.id, true);
+    onToast(`«${item.name}» исключён из списка`);
+    await loadList();
+  };
+
+  const handleRestore = async (item: ShoppingListItem) => {
+    await toggleShoppingItemExclude(item.id, false);
+    onToast(`«${item.name}» возвращён в список`);
+    await loadList();
   };
 
   const handleAdd = (e: FormEvent) => {
@@ -166,6 +193,14 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
                   <span className="row-amount tabular">
                     ~{fmtRub(item.avg_qty * item.unit_price)}
                   </span>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    title="Убрать из списка"
+                    onClick={() => void handleRemoveOrExclude(item)}
+                  >
+                    ×
+                  </button>
                 </div>
               </div>
             ))}
@@ -203,6 +238,47 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
           </button>
         </form>
       </div>
+
+      {excludedItems.length > 0 && (
+        <div className="panel">
+          <div
+            className="ledger-row-main"
+            onClick={() => setShowExcluded((prev) => !prev)}
+            style={{ padding: "2px 0" }}
+          >
+            <div className="ledger-left">
+              <span className="chevron">{showExcluded ? "▾" : "▸"}</span>
+              <span className="panel-title">
+                Исключено из списка ({excludedItems.length})
+              </span>
+            </div>
+          </div>
+
+          {showExcluded && (
+            <div className="ledger-list" style={{ marginTop: 10 }}>
+              {excludedItems.map((item) => (
+                <div key={item.id} className="shopping-row">
+                  <div className="shopping-left">
+                    <div>
+                      <span className="row-title">{item.name}</span>
+                      <div className="row-sub tabular">
+                        ~{fmtRub(item.unit_price)}/{item.unit || "шт"}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => void handleRestore(item)}
+                  >
+                    Вернуть
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

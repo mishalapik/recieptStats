@@ -69,6 +69,10 @@ export interface DailySpendingPoint {
   date: string;
   total: number;
   items_count: number;
+  needed_total?: number;
+  needed_count?: number;
+  impulsive_total?: number;
+  impulsive_count?: number;
 }
 
 export interface StatsResponse {
@@ -108,4 +112,5 @@ export interface ShoppingListResponse {
   period: "week" | "month";
   estimated_total: number;
   items: ShoppingListItem[];
+  excluded_items?: ShoppingListItem[];
 }

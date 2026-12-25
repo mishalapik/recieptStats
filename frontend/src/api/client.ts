@@ -76,6 +76,8 @@ function inferImpulse(item: ReceiptItemDto): boolean {
   return /чипс|кола|энергет|шоколад|торт|булоч|круассан|газир/.test(lower);
 }
 
+const localExcludedShoppingIds = new Set<string>();
+
 function aggregateStatsFromItems(
   rawItems: ReceiptItemDto[],
   from?: string,
@@ -120,9 +122,24 @@ function aggregateStatsFromItems(
     if (item.is_impulsive) impulsiveSum += item.line_total;
     else neededSum += item.line_total;
 
-    const day = dailyMap.get(dateKey) ?? { date: dateKey, total: 0, items_count: 0 };
+    const day = dailyMap.get(dateKey) ?? {
+      date: dateKey,
+      total: 0,
+      items_count: 0,
+      needed_total: 0,
+      needed_count: 0,
+      impulsive_total: 0,
+      impulsive_count: 0,
+    };
     day.total += item.line_total;
     day.items_count += 1;
+    if (item.is_impulsive) {
+      day.impulsive_total = (day.impulsive_total ?? 0) + item.line_total;
+      day.impulsive_count = (day.impulsive_count ?? 0) + 1;
+    } else {
+      day.needed_total = (day.needed_total ?? 0) + item.line_total;
+      day.needed_count = (day.needed_count ?? 0) + 1;
+    }
     dailyMap.set(dateKey, day);
 
     const groupKey = item.product_key || item.name;
@@ -338,7 +355,7 @@ export async function fetchShoppingList(
     agg.set(key, entry);
   }
 
-  const items: ShoppingListItem[] = Array.from(agg.entries())
+  const allItems: ShoppingListItem[] = Array.from(agg.entries())
     .filter(([, v]) => v.occurrences >= 2)
     .map(([name, v]) => {
       const avgWeeklyQty = Math.max(1, Math.round(v.qty / 3));
@@ -356,8 +373,29 @@ export async function fetchShoppingList(
       };
     });
 
+  const items = allItems.filter((i) => !localExcludedShoppingIds.has(i.id));
+  const excluded_items = allItems.filter((i) => localExcludedShoppingIds.has(i.id));
   const estimated_total = items.reduce((s, i) => s + i.avg_qty * i.unit_price, 0);
-  return { period, estimated_total, items };
+  return { period, estimated_total, items, excluded_items };
+}
+
+export async function toggleShoppingItemExclude(
+  id: string,
+  excluded: boolean
+): Promise<void> {
+  if (!useMockMode) {
+    try {
+      await requestJson("/api/shopping-list/exclude", {
+        method: "PATCH",
+        body: JSON.stringify({ id, excluded }),
+      });
+      return;
+    } catch (err) {
+      console.warn("PATCH /api/shopping-list/exclude fallback:", err);
+    }
+  }
+  if (excluded) localExcludedShoppingIds.add(id);
+  else localExcludedShoppingIds.delete(id);
 }
 
 /**
