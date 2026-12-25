@@ -57,6 +57,27 @@ class ExcludedReceipt(Base):
     receipt_id: Mapped[int] = mapped_column(ForeignKey("receipts.id", ondelete="CASCADE"), primary_key=True)
 
 
+class ExcludedShoppingItem(Base):
+    __tablename__ = "excluded_shopping_items"
+    item_id: Mapped[str] = mapped_column(String, primary_key=True)
+
+
+def excluded_shopping_items(session_factory):
+    with session_factory() as s:
+        return list(s.scalars(select(ExcludedShoppingItem.item_id).order_by(ExcludedShoppingItem.item_id)))
+
+
+def set_shopping_item_excluded(session_factory, item_id, excluded):
+    with session_factory.begin() as s:
+        if excluded:
+            s.execute(insert(ExcludedShoppingItem).values(item_id=item_id).on_conflict_do_nothing())
+        else:
+            row = s.get(ExcludedShoppingItem, item_id)
+            if row is not None:
+                s.delete(row)
+    return {"id": item_id, "excluded": excluded}
+
+
 class ClassificationRevision(Base):
     __tablename__ = "classification_revisions"
     version: Mapped[int] = mapped_column(primary_key=True)

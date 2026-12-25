@@ -8,9 +8,9 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
-from db import database, save_receipt, read_items, available_categories, update_product_rule, read_receipts, set_receipt_excluded
+from db import database, save_receipt, read_items, available_categories, update_product_rule, read_receipts, set_receipt_excluded, set_shopping_item_excluded
 from analytics import stats, shopping_list
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from classifier import CATALOG_SOURCE
 from mail_import import OAuth, MailError, PROVIDERS, import_mail
 from receipt_parser import parse_file, MAX_BYTES
@@ -38,6 +38,9 @@ class RulePatch(BaseModel):
 class ExcludePatch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     excluded: bool
+
+class ShoppingExcludePatch(ExcludePatch):
+    id: str = Field(min_length=8, max_length=512)
 
 def create_app(root=ROOT, db_path=None, tokens=None, testing=False):
     root=Path(root)
@@ -177,6 +180,13 @@ def create_app(root=ROOT, db_path=None, tokens=None, testing=False):
     @app.get("/api/shopping-list")
     def get_shopping_list(period: Literal["week", "month"]="week"):
         return shopping_list(app.state.sessions, period)
+
+    @app.patch("/api/shopping-list/exclude")
+    def patch_shopping_exclusion(patch: ShoppingExcludePatch):
+        label, separator, unit = patch.id.removeprefix("shop-").rpartition("-")
+        if not patch.id.startswith("shop-") or not separator or not label.strip() or not unit.strip():
+            raise HTTPException(422, "Expected shop-{label}-{unit} item ID")
+        return set_shopping_item_excluded(app.state.sessions, patch.id, patch.excluded)
 
     @app.get("/api/receipts")
     def get_receipts():

@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from classifier import product_group, OTHER
-from db import read_items
+from db import read_items, excluded_shopping_items
 
 def _money(cents):
     return cents / 100
@@ -22,7 +22,7 @@ def stats(sessions, start=None, end=None):
     rows = read_items(sessions, start, end, include_excluded=False)
     total = impulse = 0
     receipts = set()
-    daily = defaultdict(lambda: [0, 0])
+    daily = defaultdict(lambda: {"total": 0, "count": 0, "impulse": 0, "impulse_count": 0})
     tops = defaultdict(int)
     categories = {}
     for row in rows:
@@ -32,8 +32,11 @@ def stats(sessions, start=None, end=None):
         impulse += amount if is_impulse else 0
         receipts.add(row["receipt_id"])
         day = daily[row["purchased_at"][:10]]
-        day[0] += amount
-        day[1] += 1
+        day["total"] += amount
+        day["count"] += 1
+        if is_impulse:
+            day["impulse"] += amount
+            day["impulse_count"] += 1
         label, unit = _group_key(row)
         name = row["category"] or OTHER
         cat = categories.setdefault(name, {"total": 0, "impulse": 0, "groups": {}})
@@ -64,14 +67,23 @@ def stats(sessions, start=None, end=None):
             "needed_sum": _money(total - impulse), "impulsive_sum": _money(impulse),
             "top_products": [{"name": label, "sum": _money(cents)}
                              for label, cents in sorted(tops.items(), key=lambda p: (-p[1], p[0]))[:10]],
-            "daily_spending": [{"date": day, "total": _money(values[0]), "items_count": values[1]}
+            "daily_spending": [{"date": day, "total": _money(values["total"]), "items_count": values["count"],
+                                "needed_total": _money(values["total"] - values["impulse"]),
+                                "needed_count": values["count"] - values["impulse_count"],
+                                "impulsive_total": _money(values["impulse"]),
+                                "impulsive_count": values["impulse_count"]}
                                for day, values in sorted(daily.items())],
             "by_category": by_category}
 
 def shopping_list(sessions, period):
+    excluded_ids = set(excluded_shopping_items(sessions))
+    excluded_items = []
+    for item_id in sorted(excluded_ids):
+        label, _, unit = item_id.removeprefix("shop-").rpartition("-")
+        excluded_items.append({"id": item_id, "name": label, "unit": unit})
     rows = read_items(sessions, None, None, include_excluded=False)
     if not rows:
-        return {"period": period, "estimated_total": 0, "items": []}
+        return {"period": period, "estimated_total": 0, "items": [], "excluded_items": excluded_items}
     dates = [date.fromisoformat(r["purchased_at"][:10]) for r in rows]
     # Scale the observed per-day quantity to a week or a 30-day month, with a one-week minimum.
     days = max(7, (max(dates) - min(dates)).days + 1)
@@ -90,14 +102,15 @@ def shopping_list(sessions, period):
     items = []
     for (label, unit), group in groups.items():
         occurrences = len(group["receipts"])
-        if occurrences < 2:
+        item_id = f"shop-{label}-{unit}"
+        if occurrences < 2 or item_id in excluded_ids:
             continue
         qty = Decimal(str(_round(group["qty"] * target_days / days)))
         if qty == 0:
             qty = Decimal("0.01")
         price = Decimal(str(_round(Decimal(group["sum"]) / group["qty"] / 100)))
-        items.append({"id": f"shop-{label}-{unit}", "name": label, "unit": unit,
+        items.append({"id": item_id, "name": label, "unit": unit,
                       "avg_qty": float(qty), "unit_price": float(price),
                       "est_price": _round(qty * price), "occurrences": occurrences, "checked": False})
     items.sort(key=lambda item: (-item["occurrences"], item["name"], item["unit"]))
-    return {"period": period, "estimated_total": _round(sum((Decimal(str(item["est_price"])) for item in items), Decimal(0))), "items": items}
+    return {"period": period, "estimated_total": _round(sum((Decimal(str(item["est_price"])) for item in items), Decimal(0))), "items": items, "excluded_items": excluded_items}
