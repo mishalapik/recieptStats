@@ -48,6 +48,14 @@ class ParserTests(TestCase):
     def test_observed_merchants(self):
         for name in ['АО "ТД Перекресток"','ООО АГРОАСПЕКТ','ООО «АГРОТОРГ»']:
             self.assertEqual(parse(HTML.replace("АО ТД Перекресток",name))["merchant"],name)
+    def test_merchant_aliases_and_subject(self):
+        alternate = HTML.replace('АО ТД Перекресток', 'АО ТД "Перекресток"')
+        self.assertEqual(parse(alternate)['merchant'], 'АО ТД "Перекресток"')
+        no_header = HTML.replace('АО ТД Перекресток', '')
+        r = parse(no_header, 'Чек, АО "ТОРГОВЫЙ ДОМ "ПЕРЕКРЕСТОК"')
+        self.assertEqual(r['total_kopecks'], 31300)
+        with self.assertRaises(ValueError):
+            parse(no_header, 'Some other store')
     def test_mime_and_invalid(self):
         self.assertEqual(parse_file(email_bytes(),"test.eml"),parse(HTML))
         for bad in (HTML.replace("313.00","313.01"),HTML.replace("Приход","Возврат прихода"),HTML.replace("ФПД","unknown"),HTML.replace("2.","3.",1)):
@@ -97,9 +105,18 @@ class APITests(TestCase):
         self.assertEqual(c.get("/api/items?to=2026-01-09").json()["total_items"],0)
         self.assertEqual(c.get("/api/items?from=2026-01-11&to=2026-01-10").status_code,422)
         self.assertEqual(c.post("/api/receipts/import",files={"file":("bad.html",HTML.replace("313.00","0.00").encode(),"text/html")}).status_code,422)
-        with self.a.state.sessions.begin() as s:
-            s.add(ProductRule(product_key="тестовый продукт а",category="fixture",is_impulsive=False))
-        self.assertEqual(c.get("/api/items").json()["items"][0]["category"],"fixture")
+        # Unknown names are kept rather than dropped. Editing a rule updates the product.
+        from classifier import OTHER
+        self.assertEqual(rows["items"][0]["category"], OTHER)
+        item_id = rows["items"][0]["id"]
+        self.assertEqual(c.patch(f"/api/items/{item_id}", json={"category":"Бакалея","is_impulsive":False}).status_code,200)
+        self.assertEqual(c.get("/api/items").json()["items"][0]["category"],"Бакалея")
+        self.assertEqual(c.get("/api/items", params={"category":"Бакалея","from":"2026-01-10","to":"2026-01-10"}).json()["total_items"],1)
+        self.assertEqual(c.get("/api/items", params={"category":"Бакалея","to":"2026-01-09"}).json()["total_items"],0)
+        self.assertIn("Бакалея", c.get("/api/categories").json()["categories"])
+        self.assertEqual(c.patch(f"/api/items/{item_id}", json={"is_impulsive":True}).json()["category"],"Бакалея")
+        self.assertEqual(c.patch(f"/api/items/{item_id}", json={"category":"unlisted"}).status_code,422)
+        self.assertEqual(c.patch("/api/items/999999", json={"is_impulsive":False}).status_code,404)
         self.assertEqual(c.post("/api/receipts/import",json={"provider":"google","from":"2026-01-01","to":"2026-01-31"}).status_code,401)
         self.assertEqual(c.post("/api/receipts/import",headers={"Origin":"https://unrelated.example"},json={}).status_code,403)
     def test_mock_mail_both_providers(self):

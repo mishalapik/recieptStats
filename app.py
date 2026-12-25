@@ -2,12 +2,16 @@
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
+from typing import Literal
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import PlainTextResponse, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
-from db import database, save_receipt, read_items
+from db import database, save_receipt, read_items, available_categories, update_product_rule, read_receipts, set_receipt_excluded
+from analytics import stats, shopping_list
+from pydantic import BaseModel, ConfigDict
+from classifier import CATALOG_SOURCE
 from mail_import import OAuth, MailError, PROVIDERS, import_mail
 from receipt_parser import parse_file, MAX_BYTES
 
@@ -25,6 +29,15 @@ def validate_dates(start, end):
 
 def mail_http(exc):
     return HTTPException(401 if str(exc) in ("not_connected","reauthorization_required") else 502, str(exc))
+
+class RulePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category: str | None = None
+    is_impulsive: bool | None = None
+
+class ExcludePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    excluded: bool
 
 def create_app(root=ROOT, db_path=None, tokens=None, testing=False):
     root=Path(root)
@@ -132,12 +145,49 @@ def create_app(root=ROOT, db_path=None, tokens=None, testing=False):
         except MailError as exc:
             raise mail_http(exc) from None
 
+    @app.get("/api/categories")
+    def categories():
+        return {"categories": available_categories(app.state.sessions), "reference": CATALOG_SOURCE}
+
+    @app.patch("/api/items/{id}")
+    def patch_item(id: int, patch: RulePatch):
+        values = patch.model_dump(exclude_unset=True)
+        if not values:
+            raise HTTPException(422, "Send category and/or is_impulsive")
+        if "category" in values and values["category"] is not None and values["category"] not in available_categories(app.state.sessions):
+            raise HTTPException(422, "Unknown category; choose a value from /api/categories")
+        rule = update_product_rule(app.state.sessions, id, values)
+        if rule is None:
+            raise HTTPException(404, "Item not found")
+        return rule
+
     @app.get("/api/items")
-    def items(from_: date | None=Query(None,alias="from"),to: date | None=None):
+    def items(from_: date | None=Query(None,alias="from"),to: date | None=None,category: str | None=Query(None, min_length=1, max_length=100)):
         if from_ and to and from_>to:
             raise HTTPException(422,"Invalid date period")
-        rows=read_items(app.state.sessions,from_,to)
+        rows=read_items(app.state.sessions,from_,to,category)
         return {"items":rows,"total_items":len(rows)}
+
+    @app.get("/api/stats")
+    def get_stats(from_: date | None=Query(None, alias="from"), to: date | None=None):
+        if from_ and to and from_ > to:
+            raise HTTPException(422, "Invalid date period")
+        return stats(app.state.sessions, from_, to)
+
+    @app.get("/api/shopping-list")
+    def get_shopping_list(period: Literal["week", "month"]="week"):
+        return shopping_list(app.state.sessions, period)
+
+    @app.get("/api/receipts")
+    def get_receipts():
+        return read_receipts(app.state.sessions)
+
+    @app.patch("/api/receipts/{id}/exclude")
+    def patch_receipt_exclusion(id: int, patch: ExcludePatch):
+        result = set_receipt_excluded(app.state.sessions, id, patch.excluded)
+        if result is None:
+            raise HTTPException(404, "Receipt not found")
+        return result
 
     return app
 
