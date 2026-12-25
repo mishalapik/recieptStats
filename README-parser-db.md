@@ -56,17 +56,42 @@ POST /api/receipts/import с application/json:
 совпадает с total_kopecks. Цена за единицу не заменяет фискальную сумму позиции.
 
 GET /api/items?from=2026-12-01&to=2026-12-25 — {"items":[...],"total_items":N}.
+Дополнительный параметр category (точное название из /api/categories). Можно
+фильтровать только по категории или сочетать её с одним или обоими ограничениями
+даты. Например GET /api/items?from=2026-12-01&to=2026-12-25&category=Напитки
+(значение URL-кодируется клиентом). Неуказанный параметр не ограничивает выборку.
+
 Каждая позиция: id, receipt_id, name, product_key, quantity (число),
 quantity_exact (строка), unit, unit_price/line_total (рубли для UI),
 unit_price_kopecks/line_total_kopecks, merchant, purchased_at, source,
-category и is_impulsive (null до классификации). purchased_at — локальное время
+category и is_impulsive (true, false или null). purchased_at — локальное время
 в чеке (Москва для текущего набора).
 
-Модели в db.py: Receipt, ReceiptItem, ProductRule. product_rules хранит решения
-по product_key (уникальный ключ, без маркировки [М]/[М+]); значения category и
-is_impulsive nullable для ещё не классифицированных позиций. Сервис аналитики
-может импортировать модели и добавлять PATCH /api/items/{id}, stats и
-shopping-list в своём модуле; этот слой не реализует классификатор.
+GET /api/categories — {"categories":[...],"reference":"https://www.perekrestok.ru/catalog"}.
+Варианты для выпадающего списка, включая «Прочее». Отображаются и пустые
+категории, а также ранее сохранённые пользовательские категории.
+
+PATCH /api/items/{id} — JSON с одним или двумя полями:
+    {"category":"Бакалея","is_impulsive":false}
+Неуказанные поля не меняются; category=null означает «Прочее»,
+is_impulsive=null означает неопределённую необходимость. Неизвестная категория
+отклоняется (422), неизвестный id — 404. Исправление применяется ко всем
+позициям с тем же product_key, в том числе будущим покупкам.
+
+Модели в db.py: Receipt, ReceiptItem, ProductRule. product_rules хранит правила
+по уникальному product_key (без маркировки [М]/[М+]). При первом импорте и
+запуске с существующей базой отсутствующие правила заполняются автоматически;
+существующие решения не перезаписываются. Сервис аналитики может использовать
+read_items(session_factory, start, end, category=None) или SQL JOIN этих моделей,
+добавляя stats и shopping-list в своём модуле.
+
+Категории в classifier.py — компактное дерево на основе публичного каталога
+[Перекрёстка](https://www.perekrestok.ru/catalog). Это не копия всего каталога
+товаров и не онлайн-сопоставление SKU: детерминированные правила по названию,
+с приоритетом конкретных видов товаров над вкусами, брендами и ингредиентами.
+Неизвестные позиции получают «Прочее» и null. suggested is_impulsive — только
+условная метка MVP, её нельзя считать утверждением о мотиве покупки.
+Запросы к каталогу при импорте не выполняются, личные данные туда не отправляются.
 
 DELETE /api/connections/google (или yandex) — удалить локальную авторизацию;
 сохранённые чеки не удаляются.

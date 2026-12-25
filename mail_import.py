@@ -243,7 +243,7 @@ def import_mail(oauth, session_factory, provider, start, end, saver):
                 msg,body=mime_body(raw)
                 if parseaddr(str(msg.get("From","")))[1].lower()!=SENDER:
                     raise ValueError("sender_mismatch")
-                receipt=parse(body)
+                receipt=parse(body, str(msg.get("Subject", "")))
                 d=datetime.fromisoformat(receipt["purchased_at"]).date()
                 if d<start or d>end:
                     result["outside_period"]+=1

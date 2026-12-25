@@ -45,7 +45,8 @@ def normalize(text):
 
 M = r"\d+(?:[ \u00a0]\d{3})*(?:[.,]\d{1,2})?"
 Q = r"\d+(?:[.,]\d{1,6})?"
-MERCHANT = r'(?im)^(?:АО\s+["«]?ТД\s+Перекр[её]сток["»]?|ООО\s+["«]?(?:АГРОАСПЕКТ|АГРОТОРГ)["»]?)[ \t]*$'
+MERCHANT_NAME = r'(?:АО\s+["«]?(?:ТД|ТОРГОВЫЙ\s+ДОМ)\s+["«]?Перекр[её]сток["»]{0,2}|ООО\s+["«]?(?:АГРОАСПЕКТ|АГРОТОРГ)["»]?)'
+MERCHANT = rf'(?im)^{MERCHANT_NAME}[ \t]*$'
 
 def dec(s):
     return Decimal(s.replace(" ", "").replace("\u00a0", "").replace(",", "."))
@@ -57,7 +58,7 @@ def product_key(name):
     name = re.sub(r"^\s*\[М\+?\]\s*", "", name, flags=re.I)
     return " ".join(name.casefold().split())
 
-def parse(text):
+def parse(text, subject=None):
     t = normalize(text)
     start = re.search(r"(?im)^КАССОВЫЙ ЧЕК\s*$", t)
     if not start:
@@ -67,6 +68,8 @@ def parse(text):
         raise ValueError("unsupported_operation")
     dt = re.search(r"(?i)Дата\s*(?:[|]\s*)?Время\s*[:\s]+(\d{2}\.\d{2}\.\d{4})\s*(?:[|]\s*)?(\d{2}:\d{2}(?::\d{2})?)", head)
     merchant = re.search(MERCHANT, head)
+    if not merchant and subject:
+        merchant = re.search(MERCHANT_NAME, subject, re.I)
     if not dt or not merchant:
         raise ValueError("unrecognized_receipt_header")
     total = re.search(rf"(?im)^Итог\s*[:\s]+({M})(?![\d.,])", body)
@@ -118,7 +121,7 @@ def parse_file(raw, filename):
     if not raw or len(raw) > MAX_BYTES:
         raise ValueError("invalid_file_size")
     if filename.lower().endswith(".eml"):
-        _, body = mime_body(raw)
+        message, body = mime_body(raw)
     elif filename.lower().endswith((".html", ".htm")):
         try:
             body = raw.decode("utf-8-sig")
@@ -126,4 +129,4 @@ def parse_file(raw, filename):
             body = raw.decode("cp1251")
     else:
         raise ValueError("unsupported_file_type")
-    return parse(body)
+    return parse(body, str(message.get('Subject', ''))) if filename.lower().endswith('.eml') else parse(body)
