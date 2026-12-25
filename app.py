@@ -2,12 +2,14 @@
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
+from typing import Literal
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import PlainTextResponse, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
-from db import database, save_receipt, read_items, available_categories, update_product_rule
+from db import database, save_receipt, read_items, available_categories, update_product_rule, read_receipts, set_receipt_excluded
+from analytics import stats, shopping_list
 from pydantic import BaseModel, ConfigDict
 from classifier import CATALOG_SOURCE
 from mail_import import OAuth, MailError, PROVIDERS, import_mail
@@ -32,6 +34,10 @@ class RulePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: str | None = None
     is_impulsive: bool | None = None
+
+class ExcludePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    excluded: bool
 
 def create_app(root=ROOT, db_path=None, tokens=None, testing=False):
     root=Path(root)
@@ -161,6 +167,27 @@ def create_app(root=ROOT, db_path=None, tokens=None, testing=False):
             raise HTTPException(422,"Invalid date period")
         rows=read_items(app.state.sessions,from_,to,category)
         return {"items":rows,"total_items":len(rows)}
+
+    @app.get("/api/stats")
+    def get_stats(from_: date | None=Query(None, alias="from"), to: date | None=None):
+        if from_ and to and from_ > to:
+            raise HTTPException(422, "Invalid date period")
+        return stats(app.state.sessions, from_, to)
+
+    @app.get("/api/shopping-list")
+    def get_shopping_list(period: Literal["week", "month"]="week"):
+        return shopping_list(app.state.sessions, period)
+
+    @app.get("/api/receipts")
+    def get_receipts():
+        return read_receipts(app.state.sessions)
+
+    @app.patch("/api/receipts/{id}/exclude")
+    def patch_receipt_exclusion(id: int, patch: ExcludePatch):
+        result = set_receipt_excluded(app.state.sessions, id, patch.excluded)
+        if result is None:
+            raise HTTPException(404, "Receipt not found")
+        return result
 
     return app
 
