@@ -568,6 +568,17 @@ body {
   align-items: start;
 }
 
+.receipt-detail-panel {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.receipt-inline-detail {
+  display: none;
+}
+
 .receipt-status-badge {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -805,6 +816,15 @@ body {
   .receipts-layout,
   .import-grid {
     grid-template-columns: 1fr;
+  }
+  .receipt-detail-panel {
+    display: none;
+  }
+  .receipt-inline-detail {
+    display: block;
+    padding: 12px 14px;
+    background: var(--bg-paper);
+    border-top: 1px solid var(--border);
   }
   .add-item-form {
     grid-template-columns: 1fr 1fr;

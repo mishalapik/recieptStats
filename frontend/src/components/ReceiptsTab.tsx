@@ -13,6 +13,65 @@ function fmtRub(val: number): string {
   return `${Math.round(val).toLocaleString("ru-RU")} ₽`;
 }
 
+interface ReceiptDetailsProps {
+  receipt: ReceiptSummary;
+  onToggleExclude: (r: ReceiptSummary) => void;
+}
+
+function ReceiptDetails({ receipt, onToggleExclude }: ReceiptDetailsProps) {
+  return (
+    <>
+      <div className="receipt-paper-head">
+        <div>
+          <h3 className="panel-title">{receipt.merchant}</h3>
+          <p className="panel-subtitle tabular">
+            {receipt.date} · ID чека: {String(receipt.id)}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          onClick={() => onToggleExclude(receipt)}
+        >
+          {receipt.excluded ? "Вернуть в статистику" : "Исключить из статистики"}
+        </button>
+      </div>
+
+      <table className="receipt-items-table">
+        <thead>
+          <tr>
+            <th>Товар</th>
+            <th className="num">Кол-во</th>
+            <th className="num">Сумма</th>
+          </tr>
+        </thead>
+        <tbody>
+          {receipt.items.map((item) => (
+            <tr key={String(item.id)}>
+              <td>
+                <div>{item.name}</div>
+                <div className="row-sub">
+                  {item.category ?? "Прочее"} ·{" "}
+                  {item.is_impulsive ? "Импульсивное" : "Нужное"}
+                </div>
+              </td>
+              <td className="num tabular">
+                {item.quantity_exact} {item.unit}
+              </td>
+              <td className="num tabular">{fmtRub(item.line_total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="receipt-paper-foot">
+        <span className="metric-label">Итого по чеку</span>
+        <strong className="metric-value-sm tabular">{fmtRub(receipt.total)}</strong>
+      </div>
+    </>
+  );
+}
+
 export function ReceiptsTab({ onToast, refreshSignal }: ReceiptsTabProps) {
   const [receipts, setReceipts] = useState<ReceiptSummary[]>([]);
   const [filter, setFilter] = useState<ReceiptFilter>("all");
@@ -104,7 +163,10 @@ export function ReceiptsTab({ onToast, refreshSignal }: ReceiptsTabProps) {
                     key={String(r.id)}
                     className={`ledger-row ${isSelected ? "receipt-row-selected" : ""}`}
                   >
-                    <div className="ledger-row-main" onClick={() => setSelectedId(r.id)}>
+                    <div
+                      className="ledger-row-main"
+                      onClick={() => setSelectedId(isSelected ? null : r.id)}
+                    >
                       <div className="ledger-left">
                         <div>
                           <div className="row-title">
@@ -122,6 +184,15 @@ export function ReceiptsTab({ onToast, refreshSignal }: ReceiptsTabProps) {
                         <span className="row-amount tabular">{fmtRub(r.total)}</span>
                       </div>
                     </div>
+
+                    {isSelected && (
+                      <div className="receipt-inline-detail">
+                        <ReceiptDetails
+                          receipt={r}
+                          onToggleExclude={(rec) => void handleToggleExclude(rec)}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -129,59 +200,14 @@ export function ReceiptsTab({ onToast, refreshSignal }: ReceiptsTabProps) {
           )}
         </div>
 
-        <aside className="panel">
+        <aside className="panel receipt-detail-panel">
           {!selected ? (
             <div className="empty-state">Выберите чек слева, чтобы увидеть детали.</div>
           ) : (
-            <>
-              <div className="receipt-paper-head">
-                <div>
-                  <h3 className="panel-title">{selected.merchant}</h3>
-                  <p className="panel-subtitle tabular">
-                    {selected.date} · ID чека: {String(selected.id)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => void handleToggleExclude(selected)}
-                >
-                  {selected.excluded ? "Вернуть в статистику" : "Исключить из статистики"}
-                </button>
-              </div>
-
-              <table className="receipt-items-table">
-                <thead>
-                  <tr>
-                    <th>Товар</th>
-                    <th className="num">Кол-во</th>
-                    <th className="num">Сумма</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selected.items.map((item) => (
-                    <tr key={String(item.id)}>
-                      <td>
-                        <div>{item.name}</div>
-                        <div className="row-sub">
-                          {item.category ?? "Прочее"} ·{" "}
-                          {item.is_impulsive ? "Импульсивное" : "Нужное"}
-                        </div>
-                      </td>
-                      <td className="num tabular">
-                        {item.quantity_exact} {item.unit}
-                      </td>
-                      <td className="num tabular">{fmtRub(item.line_total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="receipt-paper-foot">
-                <span className="metric-label">Итого по чеку</span>
-                <strong className="metric-value-sm tabular">{fmtRub(selected.total)}</strong>
-              </div>
-            </>
+            <ReceiptDetails
+              receipt={selected}
+              onToggleExclude={(rec) => void handleToggleExclude(rec)}
+            />
           )}
         </aside>
       </div>
