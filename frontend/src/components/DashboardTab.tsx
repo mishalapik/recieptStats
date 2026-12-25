@@ -3,7 +3,7 @@ import { fetchStats, patchItemImpulse } from "../api/client";
 import type { StatsResponse } from "../types/api";
 import { DailyChart } from "./DailyChart";
 
-type PeriodMode = "week" | "month" | "custom";
+type PeriodMode = "week" | "month" | "all" | "custom";
 type ImpulseFilter = "all" | "needed" | "impulsive";
 
 interface DashboardTabProps {
@@ -16,7 +16,7 @@ function fmtRub(val: number): string {
 }
 
 export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
-  const [period, setPeriod] = useState<PeriodMode>("month");
+  const [period, setPeriod] = useState<PeriodMode>("all");
   const [dateFrom, setDateFrom] = useState("2026-12-01");
   const [dateTo, setDateTo] = useState("2026-12-31");
   const [impulseFilter, setImpulseFilter] = useState<ImpulseFilter>("all");
@@ -27,6 +27,9 @@ export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
   );
 
   const getRange = useCallback(() => {
+    if (period === "all") {
+      return { from: undefined, to: undefined, label: "За всё время" };
+    }
     if (period === "week") {
       return { from: "2026-12-18", to: "2026-12-25", label: "За неделю (18–25 дек)" };
     }
@@ -104,14 +107,20 @@ export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
     <section>
       <div className="section-toolbar">
         <div className="segmented" role="group" aria-label="Выбор периода">
-          {(["week", "month", "custom"] as PeriodMode[]).map((mode) => (
+          {(["week", "month", "all", "custom"] as PeriodMode[]).map((mode) => (
             <button
               key={mode}
               type="button"
               className={`seg-btn ${period === mode ? "active" : ""}`}
               onClick={() => setPeriod(mode)}
             >
-              {mode === "week" ? "Неделя" : mode === "month" ? "Месяц" : "Свой период"}
+              {mode === "week"
+                ? "Неделя"
+                : mode === "month"
+                  ? "Месяц"
+                  : mode === "all"
+                    ? "Всё время"
+                    : "Свой период"}
             </button>
           ))}
         </div>
@@ -275,7 +284,7 @@ export function DashboardTab({ onToast, refreshSignal }: DashboardTabProps) {
                                 <span className="chevron">{isGrpOpen ? "▾" : "▸"}</span>
                                 <span className="row-title">{grp.product_key}</span>
                                 <span className="row-sub tabular">
-                                  {grp.total_qty} шт · {grp.variants.length} пок.
+                                  {grp.total_qty} {grp.unit} · {grp.variants.length} пок.
                                 </span>
                               </div>
                               <span className="row-amount tabular">{fmtRub(grp.total_sum)}</span>

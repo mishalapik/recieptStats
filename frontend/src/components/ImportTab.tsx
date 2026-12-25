@@ -103,7 +103,19 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
               Поиск писем от ОФД (ofdreceipt@beeline.ru) в режиме только чтение
             </p>
           </div>
-          <span className="mono-tag">GET /api/connections</span>
+          <div className="ledger-right">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                void loadConnections();
+                onToast("Статус подключений обновлён");
+              }}
+            >
+              Обновить статус
+            </button>
+            <span className="mono-tag">GET /api/connections</span>
+          </div>
         </div>
 
         {(["google", "yandex"] as MailProvider[]).map((provider) => {
@@ -213,18 +225,20 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
         </label>
 
         <div className="sync-row">
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={async () => {
-              const res = await importFromFile();
-              setUploadNote(`Тестовый чек: +${res.added}`);
-              onToast("Тестовый чек добавлен");
-              onDataChanged();
-            }}
-          >
-            Добавить тестовый чек (Mock)
-          </button>
+          {isMockMode() && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={async () => {
+                const res = await importFromFile();
+                setUploadNote(`Тестовый чек: +${res.added}`);
+                onToast("Тестовый чек добавлен");
+                onDataChanged();
+              }}
+            >
+              Добавить тестовый чек (Mock)
+            </button>
+          )}
           {uploadNote && <span className="mono-note">{uploadNote}</span>}
         </div>
       </div>

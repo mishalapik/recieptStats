@@ -1,7 +1,25 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { fetchShoppingList } from "../api/client";
-import { mockStore } from "../data/mockData";
 import type { ShoppingListItem } from "../types/api";
+
+const CUSTOM_ITEMS_KEY = "recieptstats_custom_shopping_items";
+
+function loadCustomItems(): ShoppingListItem[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_ITEMS_KEY);
+    return raw ? (JSON.parse(raw) as ShoppingListItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomItems(items: ShoppingListItem[]): void {
+  try {
+    window.localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface ShoppingListTabProps {
   onToast: (msg: string) => void;
@@ -15,6 +33,7 @@ function fmtRub(val: number): string {
 export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps) {
   const [period, setPeriod] = useState<"week" | "month">("week");
   const [items, setItems] = useState<ShoppingListItem[]>([]);
+  const [customItems, setCustomItems] = useState<ShoppingListItem[]>(() => loadCustomItems());
   const [newName, setNewName] = useState("");
   const [newQty, setNewQty] = useState(1);
   const [newPrice, setNewPrice] = useState("");
@@ -22,11 +41,11 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
   const loadList = useCallback(async () => {
     try {
       const res = await fetchShoppingList(period);
-      setItems(res.items);
+      setItems([...res.items, ...customItems]);
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Ошибка загрузки списка");
     }
-  }, [period, onToast]);
+  }, [period, customItems, onToast]);
 
   useEffect(() => {
     void loadList();
@@ -54,14 +73,16 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
     const created: ShoppingListItem = {
       id: `custom-${Date.now()}`,
       name,
+      unit: "шт",
       avg_qty: Math.max(1, newQty),
       unit_price: unitPrice,
       est_price: Math.max(1, newQty) * unitPrice,
       occurrences: 0,
       checked: false,
     };
-    mockStore.customShoppingItems.push(created);
-    setItems((prev) => [...prev, created]);
+    const nextCustom = [...customItems, created];
+    setCustomItems(nextCustom);
+    saveCustomItems(nextCustom);
     setNewName("");
     setNewQty(1);
     setNewPrice("");
@@ -128,7 +149,7 @@ export function ShoppingListTab({ onToast, refreshSignal }: ShoppingListTabProps
                       {item.occurrences > 0
                         ? `Куплено в ${item.occurrences} чеках`
                         : "Добавлено вручную"}{" "}
-                      · ~{fmtRub(item.unit_price)}/шт
+                      · ~{fmtRub(item.unit_price)}/{item.unit || "шт"}
                     </div>
                   </div>
                 </label>
