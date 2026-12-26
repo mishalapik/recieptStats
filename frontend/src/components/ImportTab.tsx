@@ -5,6 +5,7 @@ import {
   getOAuthUrl,
   importFromFile,
   importFromMail,
+  syncReceipts,
 } from "../api/client";
 import type { ConnectionsResponse, MailProvider } from "../types/api";
 
@@ -13,17 +14,58 @@ interface ImportTabProps {
   onDataChanged: () => void;
 }
 
+function toLocalIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getDefaultFromDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 30);
+  return toLocalIsoDate(d);
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const min = String(d.getMinutes()).padStart(2, "0");
+  return `${dd}.${mm}.${yyyy} ${hh}:${min}`;
+}
+
+function getStoredSyncTime(provider: MailProvider): string | null {
+  try {
+    return window.localStorage.getItem(`recieptstats_last_sync_${provider}`);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredSyncTime(provider: MailProvider, iso: string): void {
+  try {
+    window.localStorage.setItem(`recieptstats_last_sync_${provider}`, iso);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
   const [connections, setConnections] = useState<ConnectionsResponse>({
     google: { connected: false, configured: false },
     yandex: { connected: false, configured: false },
   });
   const [yandexEmail, setYandexEmail] = useState("");
-  const [syncFrom, setSyncFrom] = useState("2026-12-01");
-  const [syncTo, setSyncTo] = useState("2026-12-25");
+  const [syncFrom, setSyncFrom] = useState<string>(() => getDefaultFromDate());
+  const [syncTo, setSyncTo] = useState<string>(() => toLocalIsoDate(new Date()));
   const [syncNote, setSyncNote] = useState("");
   const [uploadNote, setUploadNote] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [busyProvider, setBusyProvider] = useState<MailProvider | null>(null);
 
   const loadConnections = useCallback(async () => {
     try {
@@ -48,16 +90,39 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
     await loadConnections();
   };
 
-  const handleMailSync = async (provider: MailProvider) => {
+  const handleQuickSync = async (provider: MailProvider) => {
+    setBusyProvider(provider);
     try {
-      const res = await importFromMail(provider, syncFrom, syncTo);
+      const res = await syncReceipts(provider);
+      setStoredSyncTime(provider, new Date().toISOString());
       setSyncNote(
-        `Просмотрено: ${res.scanned} · Добавлено: ${res.added} · Дубликатов: ${res.duplicates}`
+        `Просмотрено: ${res.scanned} · Новых: ${res.added} · Дубликатов: ${res.duplicates}`
       );
-      onToast(`Импорт завершён: +${res.added}`);
+      onToast(`Найдено новых чеков: +${res.added}`);
+      await loadConnections();
       onDataChanged();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "Ошибка синхронизации");
+      onToast(err instanceof Error ? err.message : "Ошибка проверки новых чеков");
+    } finally {
+      setBusyProvider(null);
+    }
+  };
+
+  const handlePeriodImport = async (provider: MailProvider) => {
+    setBusyProvider(provider);
+    try {
+      const res = await importFromMail(provider, syncFrom, syncTo);
+      setStoredSyncTime(provider, new Date().toISOString());
+      setSyncNote(
+        `Импорт за период · Просмотрено: ${res.scanned} · Добавлено: ${res.added} · Дубликатов: ${res.duplicates}`
+      );
+      onToast(`Найдено новых чеков: +${res.added}`);
+      await loadConnections();
+      onDataChanged();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Ошибка импорта за период");
+    } finally {
+      setBusyProvider(null);
     }
   };
 
@@ -85,34 +150,38 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
     void handleFile(e.dataTransfer.files?.[0]);
   };
 
+  const connectedProviders = (["google", "yandex"] as MailProvider[]).filter(
+    (p) => connections[p].connected
+  );
+
   return (
     <section className="import-grid">
       <div className="panel">
         <div className="panel-head">
           <div>
-            <h2 className="panel-title">Подключение почты (parser-db)</h2>
+            <h2 className="panel-title">Подключение почты</h2>
             <p className="panel-subtitle">
               Поиск писем от ОФД (ofdreceipt@beeline.ru) в режиме только чтение
             </p>
           </div>
-          <div className="ledger-right">
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => {
-                void loadConnections();
-                onToast("Статус подключений обновлён");
-              }}
-            >
-              Обновить статус
-            </button>
-            <span className="mono-tag">GET /api/connections</span>
-          </div>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              void loadConnections();
+              onToast("Подключение проверено");
+            }}
+          >
+            Проверить подключение
+          </button>
         </div>
 
         {(["google", "yandex"] as MailProvider[]).map((provider) => {
           const st = connections[provider];
           const label = provider === "google" ? "Gmail (OAuth)" : "Яндекс Почта (IMAP OAuth)";
+          const lastSyncIso = st.last_sync ?? getStoredSyncTime(provider);
+          const isBusy = busyProvider === provider;
+
           return (
             <div key={provider} className="provider-row">
               <div>
@@ -121,6 +190,11 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
                   {st.connected ? "ПОДКЛЮЧЕНО" : "НЕ ПОДКЛЮЧЕНО"} ·{" "}
                   {st.configured ? "настроено" : "нет конфига"}
                 </div>
+                {st.connected && (
+                  <div className="row-sub tabular">
+                    Последнее обновление: {lastSyncIso ? formatDateTime(lastSyncIso) : "—"}
+                  </div>
+                )}
               </div>
               <div className="ledger-right">
                 {st.connected ? (
@@ -128,13 +202,15 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() => void handleMailSync(provider)}
+                      disabled={isBusy}
+                      onClick={() => void handleQuickSync(provider)}
                     >
-                      Импорт
+                      {isBusy ? "Проверка..." : "Проверить новые чеки"}
                     </button>
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
+                      disabled={isBusy}
                       onClick={() => void handleDisconnect(provider)}
                     >
                       Отключить
@@ -167,28 +243,49 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
           </label>
         </div>
 
-        <div className="custom-dates" style={{ marginTop: 10 }}>
-          <label className="date-label">
-            <span>с</span>
-            <input
-              type="date"
-              className="input-hairline input-date"
-              value={syncFrom}
-              onChange={(e) => setSyncFrom(e.target.value)}
-            />
-          </label>
-          <label className="date-label">
-            <span>по</span>
-            <input
-              type="date"
-              className="input-hairline input-date"
-              value={syncTo}
-              onChange={(e) => setSyncTo(e.target.value)}
-            />
-          </label>
+        {/* Вторичный вариант: Импорт за период */}
+        <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+          <div className="row-sub" style={{ marginBottom: 8 }}>
+            Импорт за период (вторичный вариант)
+          </div>
+          <div className="custom-dates">
+            <label className="date-label">
+              <span>с</span>
+              <input
+                type="date"
+                className="input-hairline input-date"
+                value={syncFrom}
+                onChange={(e) => setSyncFrom(e.target.value)}
+              />
+            </label>
+            <label className="date-label">
+              <span>по</span>
+              <input
+                type="date"
+                className="input-hairline input-date"
+                value={syncTo}
+                onChange={(e) => setSyncTo(e.target.value)}
+              />
+            </label>
+            {connectedProviders.map((provider) => (
+              <button
+                key={`period-${provider}`}
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busyProvider === provider}
+                onClick={() => void handlePeriodImport(provider)}
+              >
+                Импорт за период ({provider === "google" ? "Gmail" : "Яндекс"})
+              </button>
+            ))}
+          </div>
         </div>
 
-        {syncNote && <div className="mono-note" style={{ marginTop: 10 }}>{syncNote}</div>}
+        {syncNote && (
+          <div className="mono-note" style={{ marginTop: 10 }}>
+            {syncNote}
+          </div>
+        )}
       </div>
 
       <div className="panel">

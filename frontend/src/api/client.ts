@@ -90,6 +90,15 @@ export function getOAuthUrl(provider: MailProvider, yandexEmail?: string): strin
   return `${BACKEND_BASE_URL}/auth/${provider}`;
 }
 
+export async function syncReceipts(
+  provider?: MailProvider
+): Promise<ImportReceiptsResponse> {
+  return requestJson<ImportReceiptsResponse>("/api/receipts/sync", {
+    method: "POST",
+    body: JSON.stringify(provider ? { provider } : {}),
+  });
+}
+
 export async function importFromMail(
   provider: MailProvider,
   from: string,

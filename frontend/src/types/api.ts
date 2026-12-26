@@ -3,6 +3,7 @@ export type MailProvider = "google" | "yandex";
 export interface ProviderStatus {
   connected: boolean;
   configured: boolean;
+  last_sync?: string | null;
 }
 
 export type ConnectionsResponse = Record<MailProvider, ProviderStatus>;
