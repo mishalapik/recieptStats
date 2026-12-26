@@ -119,6 +119,52 @@ class APITests(TestCase):
         self.assertEqual(c.patch("/api/items/999999", json={"is_impulsive":False}).status_code,404)
         self.assertEqual(c.post("/api/receipts/import",json={"provider":"google","from":"2026-01-01","to":"2026-01-31"}).status_code,401)
         self.assertEqual(c.post("/api/receipts/import",headers={"Origin":"https://unrelated.example"},json={}).status_code,403)
+    def test_google_sync(self):
+        c = self.client
+        url = "/api/receipts/sync"
+        body = {"provider": "google"}
+        self.assertEqual(c.post(url, json={"provider": "bad"}).status_code, 422)
+        self.assertEqual(c.post(url, json=body).status_code, 401)
+        self.a.state.oauth.save("google", {"access_token":"fake", "expires_in":3600})
+        save_receipt(self.a.state.sessions, parse(HTML), "google")
+        status = c.get("/api/connections").json()
+        self.assertEqual(status["google"]["last_synced_at"], "2026-01-10T12:15:00")
+        self.assertIsNone(status["yandex"]["last_synced_at"])
+        message = {"raw": base64.urlsafe_b64encode(email_bytes()).decode()}
+        page = {"messages": [{"id":"old"}]}
+        with patch("mail_import.request_json", side_effect=[page, message]) as api:
+            first = c.post(url, json=body).json()
+            self.assertEqual(first["duplicates"], 1)
+            query = parse_qs(urlsplit(api.call_args_list[0].args[0]).query)["q"][0]
+            self.assertIn("after:1767992399", query)
+        newer = {"messages":[{"id":"new"}, {"id":"old"}]}
+        with patch("mail_import.request_json", side_effect=[newer, {}]):
+            partial = c.post(url, json=body).json()
+            self.assertTrue(partial["partial"])
+            self.assertEqual(partial["last_synced_at"], first["last_synced_at"])
+        with patch("mail_import.request_json", side_effect=[newer, message, newer]):
+            self.assertEqual(c.post(url, json=body).json()["scanned"], 1)
+            final = c.post(url, json=body).json()
+            self.assertEqual(final["scanned"], 0)
+            self.assertEqual(c.get("/api/connections").json()["google"]["last_synced_at"],
+                             final["last_synced_at"])
+
+    def test_yandex_sync(self):
+        self.a.state.oauth.save("yandex", {"access_token":"fake", "email":"fixture@yandex.ru","expires_in":3600})
+        mail = Mock()
+        mail.select.return_value = ("OK", [b"1"])
+        mail.uid.side_effect = [("OK", [b"123"]), ("OK", [(b"metadata", email_bytes())]),
+                                ("OK", [b"123 127"]), ("OK", [(b"metadata", email_bytes())]),
+                                ("OK", [b"127"])]
+        with patch("mail_import.imaplib.IMAP4_SSL", return_value=mail):
+            def sync():
+                return self.client.post("/api/receipts/sync", json={"provider":"yandex"}).json()
+            self.assertEqual(sync()["added"], 1)
+            self.assertEqual(sync()["duplicates"], 1)
+            self.assertEqual(sync()["scanned"], 0)
+        self.assertEqual(mail.uid.call_args_list[2].args[-2:], ("UID", "124:*"))
+        self.assertEqual(mail.uid.call_args_list[4].args[-2:], ("UID", "128:*"))
+
     def test_mock_mail_both_providers(self):
         c=self.client
         self.a.state.oauth.save("google",{"access_token":"fake_test_token","expires_in":3600})

@@ -38,22 +38,6 @@ function formatDateTime(iso: string): string {
   return `${dd}.${mm}.${yyyy} ${hh}:${min}`;
 }
 
-function getStoredSyncTime(provider: MailProvider): string | null {
-  try {
-    return window.localStorage.getItem(`recieptstats_last_sync_${provider}`);
-  } catch {
-    return null;
-  }
-}
-
-function setStoredSyncTime(provider: MailProvider, iso: string): void {
-  try {
-    window.localStorage.setItem(`recieptstats_last_sync_${provider}`, iso);
-  } catch {
-    // ignore storage errors
-  }
-}
-
 export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
   const [connections, setConnections] = useState<ConnectionsResponse>({
     google: { connected: false, configured: false },
@@ -94,11 +78,10 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
     setBusyProvider(provider);
     try {
       const res = await syncReceipts(provider);
-      setStoredSyncTime(provider, new Date().toISOString());
       setSyncNote(
         `Просмотрено: ${res.scanned} · Новых: ${res.added} · Дубликатов: ${res.duplicates}`
       );
-      onToast(`Найдено новых чеков: +${res.added}`);
+      onToast(res.partial ? "Импорт завершён частично" : `Найдено новых чеков: +${res.added}`);
       await loadConnections();
       onDataChanged();
     } catch (err) {
@@ -112,11 +95,10 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
     setBusyProvider(provider);
     try {
       const res = await importFromMail(provider, syncFrom, syncTo);
-      setStoredSyncTime(provider, new Date().toISOString());
       setSyncNote(
         `Импорт за период · Просмотрено: ${res.scanned} · Добавлено: ${res.added} · Дубликатов: ${res.duplicates}`
       );
-      onToast(`Найдено новых чеков: +${res.added}`);
+      onToast(res.partial ? "Импорт завершён частично" : `Найдено новых чеков: +${res.added}`);
       await loadConnections();
       onDataChanged();
     } catch (err) {
@@ -179,7 +161,7 @@ export function ImportTab({ onToast, onDataChanged }: ImportTabProps) {
         {(["google", "yandex"] as MailProvider[]).map((provider) => {
           const st = connections[provider];
           const label = provider === "google" ? "Gmail (OAuth)" : "Яндекс Почта (IMAP OAuth)";
-          const lastSyncIso = st.last_sync ?? getStoredSyncTime(provider);
+          const lastSyncIso = st.last_synced_at;
           const isBusy = busyProvider === provider;
 
           return (

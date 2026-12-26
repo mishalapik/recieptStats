@@ -16,6 +16,7 @@ from urllib.parse import urlencode, quote
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from dotenv import dotenv_values
+from db import MailSyncState, mail_checkpoint, save_checkpoint
 from receipt_parser import SENDER, mime_body, parse, MAX_BYTES
 
 PROVIDERS = {
@@ -163,11 +164,20 @@ def date_window(start, end):
     # Mail may arrive after purchase; use one day buffer and filter actual receipt date.
     return start - timedelta(days=1), end + timedelta(days=2)
 
-def gmail_messages(token, start, end):
+MOSCOW = timezone(timedelta(hours=3))
+
+def gmail_messages(token, start, end, cursor=None):
     lo, hi = date_window(start, end)
-    tz = timezone(timedelta(hours=3))
-    epoch = lambda d:int(datetime(d.year,d.month,d.day,tzinfo=tz).timestamp())
-    q=f"from:{SENDER} after:{epoch(lo)} before:{epoch(hi)}"
+    since = datetime.combine(lo, datetime.min.time(), MOSCOW)
+    stop_id = None
+    if cursor is not None:
+        stop_id = cursor.last_message_id
+        hi = end + timedelta(days=1)
+        since = datetime.combine(start, datetime.min.time(), MOSCOW)
+        if cursor.last_synced_at:
+            since = cursor.last_synced_at.replace(tzinfo=MOSCOW) - timedelta(days=1)
+    before = datetime.combine(hi, datetime.min.time(), MOSCOW)
+    q = f"from:{SENDER} after:{int(since.timestamp()) - 1} before:{int(before.timestamp())}"
     page = None
     count = 0
     while True:
@@ -176,6 +186,10 @@ def gmail_messages(token, start, end):
             params["pageToken"]=page
         listing=request_json(GMAIL+"messages?"+urlencode(params), token=token)
         for row in listing.get("messages", []):
+            if stop_id and row.get("id") == stop_id:
+                return
+            if cursor is not None and count == 0:
+                cursor.last_message_id = row.get("id")
             if count >= MAX_MESSAGES:
                 raise MailError("message_limit_reached_reduce_period")
             count += 1
@@ -198,7 +212,7 @@ MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 def imap_date(value):
     return f"{value.day:02}-{MONTHS[value.month-1]}-{value.year}"
 
-def yandex_messages(token, email, start, end):
+def yandex_messages(token, email, start, end, cursor=None):
     if not email:
         raise MailError("yandex_email_required")
     lo,hi=date_window(start,end)
@@ -210,10 +224,22 @@ def yandex_messages(token, email, start, end):
         status,_=mail.select("INBOX",readonly=True)
         if status!="OK":
             raise MailError("imap_select_failed")
-        status,data=mail.uid("search",None,"FROM",f'"{SENDER}"',"SINCE",imap_date(lo),"BEFORE",imap_date(hi))
+        previous = cursor.last_uid if cursor else None
+        if previous:
+            criteria = ("UID", f"{previous + 1}:*")
+        else:
+            if cursor is not None:
+                lo, hi = start, end + timedelta(days=1)
+            criteria = ("SINCE", imap_date(lo), "BEFORE", imap_date(hi))
+        status,data=mail.uid("search",None,"FROM",f'"{SENDER}"',*criteria)
         if status!="OK":
             raise MailError("imap_search_failed")
         ids=data[0].split()
+        if cursor is not None:
+            # IMAP N:* may include the current maximum even if N is greater.
+            ids = [uid for uid in ids if int(uid) > (previous or 0)]
+            if ids:
+                cursor.last_uid = max(map(int, ids))
         for i,uid in enumerate(reversed(ids),1):
             if i>MAX_MESSAGES:
                 raise MailError("message_limit_reached_reduce_period")
@@ -230,10 +256,30 @@ def yandex_messages(token, email, start, end):
             try:mail.logout()
             except (imaplib.IMAP4.error,OSError):pass
 
-def import_mail(oauth, session_factory, provider, start, end, saver):
+def sync_mail(oauth, sessions, provider, saver):
+    started = datetime.now(MOSCOW).replace(tzinfo=None)
+    state, latest = mail_checkpoint(sessions, provider)
+    cursor = state or MailSyncState(provider=provider)
+    start = latest.date() if latest else datetime(1970, 1, 1).date()
+    result = import_mail(oauth, sessions, provider, start, started.date(), saver, cursor)
+    if not result["partial"]:
+        cursor.last_synced_at = started
+        save_checkpoint(sessions, cursor)
+    result["last_synced_at"] = cursor.last_synced_at
+    return result
+
+
+def import_mail(oauth, session_factory, provider, start, end, saver, cursor=None):
     token,email=oauth.access(provider)
     result={"scanned":0,"added":0,"duplicates":0,"outside_period":0,"errors":[],"partial":False}
-    iterator=gmail_messages(token,start,end) if provider=="google" else yandex_messages(token,email,start,end)
+    # A partial first run must not advance MAX(purchased_at) past unread mail.
+    bootstrap = cursor is not None and cursor.last_synced_at is None
+    pending = []
+    options = {} if cursor is None else {"cursor": cursor}
+    if provider == "google":
+        iterator = gmail_messages(token, start, end, **options)
+    else:
+        iterator = yandex_messages(token, email, start, end, **options)
     try:
         for index,raw in iterator:
             result["scanned"]+=1
@@ -245,8 +291,10 @@ def import_mail(oauth, session_factory, provider, start, end, saver):
                     raise ValueError("sender_mismatch")
                 receipt=parse(body, str(msg.get("Subject", "")))
                 d=datetime.fromisoformat(receipt["purchased_at"]).date()
-                if d<start or d>end:
+                if cursor is None and (d < start or d > end):
                     result["outside_period"]+=1
+                elif bootstrap:
+                    pending.append(receipt)
                 elif saver(session_factory,receipt,provider):
                     result["added"]+=1
                 else:
@@ -258,4 +306,8 @@ def import_mail(oauth, session_factory, provider, start, end, saver):
         result["provider_error"]=str(exc)
     if result["errors"]:
         result["partial"]=True
+    if not result["partial"]:
+        for receipt in sorted(pending, key=lambda row: row["purchased_at"]):
+            added = saver(session_factory, receipt, provider)
+            result["added" if added else "duplicates"] += 1
     return result

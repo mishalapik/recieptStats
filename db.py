@@ -28,6 +28,32 @@ class Receipt(Base):
     fpd: Mapped[str] = mapped_column(String)
     source: Mapped[str] = mapped_column(String)
 
+class MailSyncState(Base):
+    __tablename__ = "mail_sync_state"
+    provider: Mapped[str] = mapped_column(String, primary_key=True)
+    last_synced_at: Mapped[datetime] = mapped_column(DateTime)
+    last_uid: Mapped[int | None] = mapped_column(Integer)
+    last_message_id: Mapped[str | None] = mapped_column(String)
+
+
+def mail_checkpoint(sessions, provider):
+    with sessions() as session:
+        state = session.get(MailSyncState, provider)
+        if state:
+            return state, state.last_synced_at
+        latest = session.scalar(select(func.max(Receipt.purchased_at)).where(Receipt.source == provider))
+        return None, latest
+
+
+def save_checkpoint(sessions, state):
+    with sessions.begin() as session:
+        values = dict(last_synced_at=state.last_synced_at, last_uid=state.last_uid,
+                      last_message_id=state.last_message_id)
+        session.execute(insert(MailSyncState).values(provider=state.provider, **values)
+                        .on_conflict_do_update(index_elements=["provider"], set_=values,
+                            where=MailSyncState.last_synced_at < state.last_synced_at))
+
+
 class ReceiptItem(Base):
     __tablename__ = "receipt_items"
     __table_args__ = (

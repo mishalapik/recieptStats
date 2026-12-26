@@ -10,6 +10,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 from db import database, save_receipt, read_items, available_categories, update_product_rule, read_receipts, set_receipt_excluded, set_shopping_item_excluded
 from analytics import stats, shopping_list
+from db import mail_checkpoint
+from mail_import import sync_mail
 from pydantic import BaseModel, ConfigDict, Field
 from classifier import CATALOG_SOURCE
 from mail_import import OAuth, MailError, PROVIDERS, import_mail
@@ -29,6 +31,10 @@ def validate_dates(start, end):
 
 def mail_http(exc):
     return HTTPException(401 if str(exc) in ("not_connected","reauthorization_required") else 502, str(exc))
+
+class MailSyncRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Literal["google", "yandex"]
 
 class RulePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -81,7 +87,16 @@ def create_app(root=ROOT, db_path=None, tokens=None, testing=False):
         for provider in PROVIDERS:
             try:res[provider]={"connected":bool(oauth.load(provider)),"configured":bool(oauth.config(provider))}
             except MailError:res[provider]={"connected":False,"configured":False}
+            _, latest = mail_checkpoint(app.state.sessions, provider)
+            res[provider]["last_synced_at"] = latest
         return res
+
+    @app.post("/api/receipts/sync")
+    def sync_receipts(body: MailSyncRequest):
+        try:
+            return sync_mail(oauth, app.state.sessions, body.provider, save_receipt)
+        except MailError as exc:
+            raise mail_http(exc) from None
 
     @app.get("/auth/{provider}")
     def connect(provider: str, email: str | None=None):
